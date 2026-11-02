@@ -1,8 +1,6 @@
 import { App, Modal, Setting, Notice } from "obsidian";
 import { EasyPaperSettings } from "../settings";
-import { fetchPaperMetadata } from "../doi";
-import { createPaperNote } from "../note";
-import { ConfirmDuplicateModal } from "./confirm-duplicate-modal";
+import { importPaper } from "../import-paper";
 import type EasyPaperImporter from "../main";
 
 /**
@@ -64,26 +62,11 @@ export class DoiInputModal extends Modal {
 			return;
 		}
 
-		new Notice("Fetching paper metadata…");
-
 		try {
-			const paper = await fetchPaperMetadata(doi);
-
-			// Duplicate check before creating the note
-			const dup = this.plugin.paperIndex.findDuplicate({ doi: paper.doi, title: paper.title });
-			if (dup && this.plugin.settings.confirmDuplicateImports) {
-				const confirmed = await new ConfirmDuplicateModal(this.app, dup.path, dup.type).openAndWait();
-				if (!confirmed) {
-					new Notice("Import cancelled (duplicate detected).");
-					return;
-				}
-			}
-
-			const filePath = await createPaperNote(this.app, paper, this.settings);
-
-			new Notice(`Imported: ${paper.title}`);
+			const result = await importPaper(this.plugin, doi, { settings: this.settings });
+			if (!result) return;
 			this.close();
-			this.onSuccess(filePath);
+			this.onSuccess(result.filePath);
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
 			new Notice(`Error importing paper: ${message}`);

@@ -2,7 +2,10 @@ import { Plugin, Notice, TFile } from "obsidian";
 import { DEFAULT_SETTINGS, EasyPaperSettings, EasyPaperSettingTab } from "./settings";
 import { DoiInputModal } from "./ui/doi-modal";
 import { PaperIndex } from "./indexer";
-import { doiToBibtex } from "./bibtex";
+import { copyPaperBibtex, notePaperIdentifier } from "./bibtex";
+import { openScholar, WebViewerImporter } from "./web-viewer";
+import { FloatingPaperButton } from "./floating-import";
+import { NoteBibtexButtons } from "./note-bibtex-buttons";
 
 export default class EasyPaperImporter extends Plugin {
 	settings: EasyPaperSettings;
@@ -23,12 +26,7 @@ export default class EasyPaperImporter extends Plugin {
 			void this.paperIndex.removeFromIndex(f);
 		}));
 		this.registerEvent(this.app.vault.on("rename", (file, oldPath) => {
-			if (typeof oldPath === "string") {
-				void this.paperIndex.removeFromIndex({ path: oldPath });
-			} else {
-				void this.paperIndex.removeFromIndex(oldPath);
-			}
-			if (file instanceof TFile) void this.paperIndex.updateIndexForFile(file);
+			void this.paperIndex.renameIndexForPath(file, oldPath);
 		}));
 
 		// Ribbon icon to quickly import a paper
@@ -41,6 +39,30 @@ export default class EasyPaperImporter extends Plugin {
 			id: "import-paper-from-doi",
 			name: "Import paper from DOI",
 			callback: () => this.openDoiModal(),
+		});
+
+		const webViewerImporter = new WebViewerImporter(this);
+		this.register(() => webViewerImporter.dispose());
+		new FloatingPaperButton(this, webViewerImporter);
+		new NoteBibtexButtons(this);
+		this.addRibbonIcon("download", "Import current paper", () => {
+			void webViewerImporter.importCurrent();
+		});
+		this.addCommand({
+			id: "open-google-scholar",
+			// Google Scholar is a proper name.
+			// eslint-disable-next-line obsidianmd/ui/sentence-case
+			name: "Open Google Scholar",
+			callback: () => {
+				void openScholar(this.app).catch((error: unknown) => {
+					new Notice(`Could not open Google Scholar: ${error instanceof Error ? error.message : String(error)}`);
+				});
+			},
+		});
+		this.addCommand({
+			id: "import-current-paper",
+			name: "Import current paper",
+			callback: () => void webViewerImporter.importCurrent(),
 		});
 
 		// Rebuild paper index command
@@ -57,27 +79,15 @@ export default class EasyPaperImporter extends Plugin {
 		this.addCommand({
 			id: "copy-bibtex-from-doi",
 			name: "Copy BibTeX from DOI",
-			callback: async () => {
-				const file = this.app.workspace.getActiveFile();
-				if (!file) {
-					new Notice("no DOI");
+			callback: () => {
+				const identifier = notePaperIdentifier(this, this.app.workspace.getActiveFile());
+				if (!identifier) {
+					// DOI is an acronym, not sentence-case text.
+					// eslint-disable-next-line obsidianmd/ui/sentence-case
+					new Notice("No DOI or arXiv ID found in this note.");
 					return;
 				}
-				const cache = this.app.metadataCache.getFileCache(file);
-				const doiKey = this.settings.bibtexDoiField || "doi";
-				const doi = cache?.frontmatter?.[doiKey] as string | undefined;
-				if (!doi) {
-					new Notice("no DOI");
-					return;
-				}
-				try {
-					const bibtex = await doiToBibtex(doi);
-					await navigator.clipboard.writeText(bibtex);
-					new Notice("copied!");
-				} catch (e: unknown) {
-					const msg = e instanceof Error ? e.message : "Unknown error";
-					new Notice(`Error: ${msg}`);
-				}
+				void copyPaperBibtex(identifier);
 			},
 		});
 

@@ -12,6 +12,7 @@ export interface PaperMetadata {
 	year: number | null;
 	month: number | null;
 	doi: string;
+	arxivId?: string;
 	doiUrl: string;
 	pdfUrl: string;
 	publisher: string;
@@ -36,6 +37,7 @@ export function normalizePaper(raw: Partial<PaperMetadata>): PaperMetadata {
 		year: raw.year ?? null,
 		month: raw.month ?? null,
 		doi: String(raw.doi ?? ""),
+		arxivId: String(raw.arxivId ?? ""),
 		doiUrl: String(raw.doiUrl ?? ""),
 		pdfUrl: String(raw.pdfUrl ?? ""),
 		publisher: String(raw.publisher ?? ""),

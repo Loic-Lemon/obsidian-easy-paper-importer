@@ -1,4 +1,4 @@
-import { App, FuzzySuggestModal, PluginSettingTab, Setting, TFile, TFolder, TextComponent } from "obsidian";
+import { App, FuzzySuggestModal, Notice, PluginSettingTab, Setting, TFile, TFolder, TextComponent } from "obsidian";
 import EasyPaperImporter from "./main";
 
 export interface EasyPaperSettings {
@@ -12,6 +12,9 @@ export interface EasyPaperSettings {
 	confirmDuplicateImports: boolean;
 	customProperties: string[];
 	bibtexDoiField: string;
+	downloadPdfs: boolean;
+	pdfFolder: string;
+	embedPdf: boolean;
 }
 
 export const DEFAULT_SETTINGS: EasyPaperSettings = {
@@ -24,6 +27,9 @@ export const DEFAULT_SETTINGS: EasyPaperSettings = {
 	confirmDuplicateImports: true,
 	customProperties: [],
 	bibtexDoiField: "doi",
+	downloadPdfs: true,
+	pdfFolder: "",
+	embedPdf: false,
 };
 
 class FolderSuggestModal extends FuzzySuggestModal<TFolder> {
@@ -162,12 +168,41 @@ export class EasyPaperSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName('Include PDF field')
-			.setDesc('Toggle including a field ready to be linked to the PDF of the paper.')
+			.setDesc('Add a PDF property linking to the downloaded PDF.')
 			.addToggle(t => t
 				.setValue(this.plugin.settings.includePdfField)
 				.onChange(async v => {
 					this.plugin.settings.includePdfField = v;
 					await this.plugin.saveSettings();
+			}));
+
+		new Setting(containerEl)
+			.setName("Download PDFs from the web viewer")
+			.setDesc("Save an available PDF when importing the current paper.")
+			.addToggle(t => t.setValue(this.plugin.settings.downloadPdfs).onChange(async value => {
+				this.plugin.settings.downloadPdfs = value;
+				await this.plugin.saveSettings();
+			}));
+
+		new Setting(containerEl)
+			.setName("PDF attachment folder")
+			.setDesc("Leave blank to use an attachments folder inside the paper folder.")
+			.addText(t => t.setPlaceholder("Paper folder/attachments").setValue(this.plugin.settings.pdfFolder).onChange(async value => {
+				const folder = value.trim();
+				if (folder.startsWith("/") || /^[a-z]:[\\/]/i.test(folder) || folder.split(/[\\/]/).includes("..")) {
+					new Notice("Choose a folder inside the vault.");
+					return;
+				}
+				this.plugin.settings.pdfFolder = folder;
+				await this.plugin.saveSettings();
+			}));
+
+		new Setting(containerEl)
+			.setName("Embed downloaded PDFs")
+			.setDesc("Show the PDF in the note instead of adding a link.")
+			.addToggle(t => t.setValue(this.plugin.settings.embedPdf).onChange(async value => {
+				this.plugin.settings.embedPdf = value;
+				await this.plugin.saveSettings();
 			}));
 
 		new Setting(containerEl).setName("Note body").setHeading();
@@ -234,6 +269,8 @@ export class EasyPaperSettingTab extends PluginSettingTab {
 			.setName('BibTeX DOI field')
 			.setDesc('Frontmatter property key used to read the DOI for BibTeX export.')
 			.addText(t => t
+				// "doi" is a frontmatter property name.
+				// eslint-disable-next-line obsidianmd/ui/sentence-case
 				.setPlaceholder('doi')
 				.setValue(this.plugin.settings.bibtexDoiField)
 				.onChange(async v => {

@@ -109,7 +109,7 @@ function buildFrontmatter(paper: PaperMetadata, settings: EasyPaperSettings): st
 		url: () =>
 			paper.doiUrl ? `url: ${yamlStr(paper.doiUrl)}` : null,
 		pdf: () =>
-			paper.pdfUrl ? `pdf: ${yamlStr(paper.pdfUrl)}` : null,
+			settings.includePdfField && paper.pdfUrl ? `pdf: ${yamlStr(paper.pdfUrl)}` : null,
 		issn: () =>
 			yamlList("issn", paper.issn) || null,
 		tags: () => {
@@ -126,6 +126,8 @@ function buildFrontmatter(paper: PaperMetadata, settings: EasyPaperSettings): st
 		const result = render();
 		if (result) lines.push(result);
 	}
+	// Preserve arXiv identity for duplicate checks when no DOI is available.
+	if (paper.arxivId) lines.push(`arxiv_id: ${yamlStr(paper.arxivId)}`);
 
 	if (settings.includeImportDate) {
 		lines.push(`date_imported: "${new Date().toISOString().split("T")[0]}"`);
@@ -134,7 +136,7 @@ function buildFrontmatter(paper: PaperMetadata, settings: EasyPaperSettings): st
 	// Append user-defined custom properties as empty fields
 	for (const prop of settings.customProperties ?? []) {
 		const key = prop.trim();
-		if (key) lines.push(`${key}: `);
+		if (key && !(key === "arxiv_id" && paper.arxivId)) lines.push(`${key}: `);
 	}
 
 	lines.push("---");
@@ -261,6 +263,7 @@ export async function createPaperNote(
 	app: App,
 	paper: PaperMetadata,
 	settings: EasyPaperSettings,
+	shouldContinue?: () => boolean,
 ): Promise<string> {
 	// Normalise once — all downstream code can trust the shape
 	const safe = normalizePaper(paper);
@@ -279,6 +282,7 @@ export async function createPaperNote(
 	}
 
 	const content = buildFrontmatter(safe, settings) + "\n\n" + await buildBody(app, safe, settings);
+	if (shouldContinue && !shouldContinue()) throw new Error("Import cancelled.");
 	await app.vault.create(filePath, content);
 
 	return filePath;

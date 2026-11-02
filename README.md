@@ -82,6 +82,7 @@ graph TB
 | Icon | Feature | Detail |
 |------|---------|--------|
 | 🎯 | **DOI / arXiv input** | Paste any DOI, DOI URL, arXiv ID, or arXiv URL — auto-detects source |
+| 🌐 | **Browse and import papers** | Open Google Scholar in Obsidian's Web viewer and import the current paper and an available PDF |
 | 📡 | **CrossRef integration** | Fetches title, authors, abstract, journal, volume, issue, pages, publisher, ISSN, subjects, PDF link |
 | 🌌 | **arXiv integration** | Auto-detects arXiv IDs (modern, legacy, DOI-embedded) and fetches from arXiv Atom API |
 | 📝 | **Custom filename templates** | Use `{{title}}`, `{{year}}`, `{{doi}}`, `{{authors}}`, `{{first_authors}}` — auto-sanitised |
@@ -89,7 +90,7 @@ graph TB
 | 📄 | **Body templates** | Optional `.md` template file with `{{abstract}}`, `{{authors}}`, `{{subjects}}` and more |
 | 🔍 | **Duplicate detection** | In-memory index checks by DOI and title; optional confirmation modal |
 | 🔄 | **Auto-index sync** | Vault create/delete/rename events keep the index up to date |
-| 📋 | **BibTeX export** | "Copy BibTeX from DOI" command — reads DOI from frontmatter, fetches BibTeX via CrossRef, copies to clipboard |
+| 📋 | **BibTeX export** | Copy BibTeX from a paper note's tab header, the floating button on a paper page, or the command — CrossRef for DOIs, arXiv Atom data for arXiv-only papers |
 | ⚙️ | **Full settings tab** | Folder picker, template picker, field selection, toggle switches |
 
 ---
@@ -100,6 +101,21 @@ graph TB
 2. **Open** Settings → Easy Paper Importer and set your **paper folder** (default: `Papers/`)
 3. **Run** *Import paper from DOI* from the ribbon icon (<img src="https://lucide.dev/icons/quote" width="14" height="14" alt="quote">) or command palette
 4. **Paste** a DOI (e.g., `10.1038/nature12373`) and press Enter — the note is created and opened automatically
+
+### Browse and import a paper
+
+1. On desktop, enable **Web viewer** under **Settings → Core plugins**.
+2. Run **Open Google Scholar**, search, and open an individual paper's publisher or arXiv page.
+3. Select the floating **Import paper** button on a detected paper page. You can also use the **Import current paper** ribbon icon or command, and assign the command a hotkey.
+4. The plugin creates or opens the paper note and attempts to download its PDF. By default, PDFs are saved in an `Attachments` folder inside the paper folder. **Include PDF field** adds a `pdf` property linking to the downloaded attachment. The settings also let you change the attachment folder, disable downloads, or embed the PDF.
+
+On an already imported paper the button reads **Already imported**; selecting it opens the existing note and retries the PDF download. A second floating **Copy BibTeX** button copies the citation of the current page, and paper notes also get a **Copy BibTeX** action in the tab header.
+
+The importer identifies papers from their DOI/arXiv URL or primary citation metadata. If identification fails, enter the DOI or arXiv ID manually. When a PDF download fails, the note remains available: check your access, select the paper's Web viewer tab, and run **Import current paper** again, or attach the PDF manually.
+
+PDF downloads use the current Web viewer page's browser session. Sign in to the publisher or university within Web viewer when needed; a Google Scholar login alone does not grant publisher access. The current downloader supports PDFs served by the same origin as the paper page; PDFs hosted on another domain, cross-origin redirects, or websites that block browser fetches may need manual attachment. PDFs are limited to 50 MB. Obsidian warns that third-party plugins can access Web viewer cookies; see [Web viewer security](https://help.obsidian.md/plugins/web-viewer).
+
+Browsing sends requests to Google Scholar and the websites you visit. Importing sends the paper identifier to CrossRef or arXiv for metadata and requests the PDF from the paper's website. The plugin does not collect passwords or copy cookies into its settings.
 
 ---
 
@@ -275,6 +291,9 @@ erDiagram
         boolean confirmDuplicateImports "Show duplicate warning"
         string[] customProperties "Extra empty frontmatter keys"
         string bibtexDoiField "Frontmatter key for DOI look-up"
+        boolean downloadPdfs "Download PDFs during browser imports"
+        string pdfFolder "Vault folder for downloaded PDFs"
+        boolean embedPdf "Embed downloaded PDFs instead of linking"
     }
 
     IndexData {
@@ -303,6 +322,9 @@ The plugin stores settings and the paper index in a single `data.json` file:
   "confirmDuplicateImports": true,
   "customProperties": [],
   "bibtexDoiField": "doi",
+  "downloadPdfs": true,
+  "pdfFolder": "",
+  "embedPdf": false,
   "index": {
     "byDOI": {
       "10.1038/nature12373": "Papers/Smith_2013.md"
@@ -338,7 +360,7 @@ These fields are rendered in order based on the `metadataFields` setting (comma-
 | `publisher` | `paper.publisher` | `publisher: "Springer"` | |
 | `doi` | `paper.doi` | `doi: "10.1038/..."` | |
 | `url` | `paper.doiUrl` | `url: "https://doi.org/..."` | |
-| `pdf` | `paper.pdfUrl` | `pdf: "https://..."` | Only if `includePdfField` is true |
+| `pdf` | Local PDF link, or `paper.pdfUrl` for manual imports | `pdf: "[[Papers/Attachments/paper.pdf]]"` | Local links are added when **Include PDF field** is enabled. Manual imports can include the remote URL through **Note metadata fields**. |
 | `issn` | `paper.issn` | `issn:\n  - "1234-5678"` | YAML list |
 | `tags` | `paper.subjects` | `tags:\n  - subject-name` | Lowercased, hyphenated |
 
@@ -392,6 +414,8 @@ Token matching is case-insensitive (e.g., `{{DOI}}` and `{{doi}}` both work).
 | ID | Name | Trigger | Action |
 |----|------|---------|--------|
 | `import-paper-from-doi` | Import paper from DOI | Ribbon icon (<img src="https://lucide.dev/icons/quote" width="14" height="14" alt="quote">) + Command palette | Opens `DoiInputModal` — enter DOI, fetches metadata, creates note |
+| `open-google-scholar` | Open Google Scholar | Command palette | Opens Google Scholar in the Web viewer |
+| `import-current-paper` | Import current paper | Ribbon icon + Command palette | Imports the current Web viewer paper and attempts to attach its PDF |
 | `rebuild-paper-index` | Rebuild paper index | Command palette | Re-scans paper folder, rebuilds DOI/title index from frontmatter |
 | `copy-bibtex-from-doi` | Copy BibTeX from DOI | Command palette | Reads DOI from active note's frontmatter, fetches BibTeX via CrossRef transform API, copies to clipboard |
 
@@ -405,7 +429,10 @@ Token matching is case-insensitive (e.g., `{{DOI}}` and `{{doi}}` both work).
 | Note title format | `string` | `"{{first_authors}}_{{year}}"` | Template for generated filenames |
 | Metadata fields | `string[]` | `["title", "authors", "year", "doi"]` | Comma-separated frontmatter fields to include |
 | Include import date | `boolean` | `true` | Append `date_imported` to frontmatter |
-| Include PDF field | `boolean` | `true` | Include `pdf` URL in frontmatter |
+| Include PDF field | `boolean` | `true` | Add a `pdf` property linking to the downloaded attachment; allow the remote `pdf` field for manual imports |
+| Download PDFs from the web viewer | `boolean` | `true` | Attempt a PDF download during browser imports |
+| PDF attachment folder | `string` | Paper folder + `/Attachments` | Vault folder for downloaded PDFs |
+| Embed downloaded PDFs | `boolean` | `false` | Embed downloaded PDFs instead of linking them |
 | Template file path | `string` | `""` | Path to `.md` body template (optional) |
 | Confirm duplicate imports | `boolean` | `true` | Show confirmation dialog when duplicate detected |
 | Custom properties | `string[]` | `[]` | Extra empty frontmatter keys (comma-separated) |
@@ -424,6 +451,14 @@ Token matching is case-insensitive (e.g., `{{DOI}}` and `{{doi}}` both work).
 
 ```bash
 npm install
+```
+
+### Test
+
+The integration tests require Node.js `^20.19.0`, `^22.13.0`, or `>=24.0.0` for jsdom.
+
+```bash
+npm test
 ```
 
 ### Dev (watch mode)
@@ -457,12 +492,20 @@ src/
 ├── settings.ts           # EasyPaperSettings + defaults + setting tab UI
 ├── doi.ts                # CrossRef API client + DOI parsing
 ├── arxiv.ts              # arXiv API client + arXiv ID parsing
-├── bibtex.ts             # CrossRef BibTeX transform API
+├── bibtex.ts             # BibTeX via CrossRef transform and arXiv, note/page look-up
 ├── indexer.ts            # PaperIndex — in-memory duplicate detection
 ├── note.ts               # Note generation (frontmatter + body templates)
+├── import-paper.ts       # Shared metadata fetch → note → PDF pipeline
+├── paper-detection.ts    # Detects a paper and its identifiers on a web page
+├── web-viewer.ts         # Web viewer helpers, Google Scholar, current-paper import
+├── browser-import.ts     # Browser import flow (note + PDF into the vault)
+├── floating-import.ts    # Floating controls over Web viewer tabs
+├── note-bibtex-buttons.ts # Copy BibTeX action on paper notes
 └── ui/
     ├── doi-modal.ts      # Main DOI input modal
     └── confirm-duplicate-modal.ts  # Duplicate confirmation dialog
+tests/
+└── browser-import.integration.test.cjs  # Browser import integration tests
 ```
 
 ### Build system
