@@ -24,21 +24,29 @@ export class NoteBibtexButtons {
 
     private sync(): void {
         if (this.closed) return;
-        const views = new Set(this.plugin.app.workspace.getLeavesOfType("markdown").map((leaf) => leaf.view as MarkdownView));
-        for (const [view, button] of this.controls) {
-            if (!views.has(view)) { button.remove(); this.controls.delete(view); }
-        }
-        for (const view of views) {
-            let button = this.controls.get(view);
-            if (!button) {
-                button = view.addAction("copy", "Copy BibTeX", () => {
-                    const identifier = notePaperIdentifier(this.plugin, view.file);
-                    if (identifier) void copyPaperBibtex(identifier);
-                });
-                button.classList.add("easy-paper-bibtex-action");
-                this.controls.set(view, button);
+        try {
+            const views = new Set(this.plugin.app.workspace.getLeavesOfType("markdown")
+                .map((leaf) => leaf.view as MarkdownView)
+                // Background tabs restored from the saved layout use a deferred placeholder
+                // view without addAction or file, so only real views can host the action.
+                .filter((view) => typeof view.addAction === "function"));
+            for (const [view, button] of this.controls) {
+                if (!views.has(view)) { button.remove(); this.controls.delete(view); }
             }
-            button.hidden = !notePaperIdentifier(this.plugin, view.file);
+            for (const view of views) {
+                let button = this.controls.get(view);
+                if (!button) {
+                    button = view.addAction("copy", "Copy BibTeX", () => {
+                        const identifier = notePaperIdentifier(this.plugin, view.file);
+                        if (identifier) void copyPaperBibtex(identifier);
+                    });
+                    button.classList.add("easy-paper-bibtex-action");
+                    this.controls.set(view, button);
+                }
+                button.hidden = !notePaperIdentifier(this.plugin, view.file);
+            }
+        } catch (error) {
+            console.error("Easy Paper Importer: failed to sync note actions", error);
         }
     }
 }

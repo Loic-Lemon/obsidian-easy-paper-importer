@@ -152,6 +152,45 @@ test("offers a BibTeX copy button on a paper note", async () => {
 	assert.equal(header.querySelector("button"), null);
 });
 
+test("ignores deferred markdown views without an action API", async () => {
+	global.__notices = [];
+	const { WebViewerImporter, NoteBibtexButtons, PaperIndex } = await loadAction();
+	const { plugin, files } = makePlugin(PaperIndex, WebViewerImporter);
+	files.set("Papers/example.md", '---\ndoi: "10.1234/example"\n---\n');
+	const dom = new JSDOM("<div id='header'></div>");
+	const header = dom.window.document.getElementById("header");
+	// A background tab restored from the saved layout: no file and no addAction.
+	const deferred = { containerEl: dom.window.document.createElement("div"), getViewType: () => "markdown" };
+	const view = {
+		file: new TFile("Papers/example.md"),
+		addAction(_icon, title, callback) {
+			const button = dom.window.document.createElement("button");
+			button.title = title;
+			button.addEventListener("click", callback);
+			header.appendChild(button);
+			return button;
+		},
+	};
+	plugin.app.workspace.getLeavesOfType = () => [{ view: deferred }, { view }];
+	plugin.app.workspace.on = () => ({});
+	plugin.app.workspace.onLayoutReady = (callback) => callback();
+	plugin.app.metadataCache.on = () => ({});
+	plugin.registerEvent = () => {};
+	plugin.register = () => {};
+	const errors = [];
+	const originalError = console.error;
+	console.error = (...args) => errors.push(args);
+	try {
+		const controls = new NoteBibtexButtons(plugin);
+		assert.equal(header.querySelectorAll("button").length, 1);
+		assert.deepEqual(errors, []);
+		controls.dispose();
+		assert.equal(header.querySelectorAll("button").length, 0);
+	} finally {
+		console.error = originalError;
+	}
+});
+
 test("copies BibTeX for an arXiv note without a DOI", async () => {
 	global.__notices = [];
 	global.__requestUrl = async () => ({ status: 200, text: `<?xml version="1.0"?>
