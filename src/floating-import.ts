@@ -76,10 +76,13 @@ export class FloatingPaperButton {
 		host.appendChild(actions);
 		let generation = 0;
 		let removed = false;
+		let visible = false;
 		let paperIdentifier: string | null = null;
 		let detectedUrl = "";
+		const timers = new Set<ReturnType<typeof setTimeout>>();
 
-		const hide = () => { generation++; paperIdentifier = null; button.hidden = true; copy.hidden = true; };
+		const clearTimers = () => { for (const timer of timers) clearTimeout(timer); timers.clear(); };
+		const hide = () => { generation++; visible = false; paperIdentifier = null; clearTimers(); button.hidden = true; copy.hidden = true; };
 		const update = async () => {
 			const current = ++generation;
 			button.hidden = true;
@@ -90,7 +93,10 @@ export class FloatingPaperButton {
 				const html = await webview.executeJavaScript("document.head ? document.head.outerHTML : ''");
 				if (removed || this.closed || generation !== current || webview.getURL() !== url || typeof html !== "string") return;
 				const paper = detectPaper(url, html);
-				if (paper.status !== "found") return;
+				if (paper.status !== "found") {
+					visible = false;
+					return;
+				}
 				paperIdentifier = paper.identifier;
 				detectedUrl = url;
 				const duplicate = this.plugin.paperIndex.findDuplicate({ doi: paper.identifier, arxivId: paper.identifier });
@@ -98,13 +104,25 @@ export class FloatingPaperButton {
 				label.textContent = imported ? "Already imported" : "Import paper";
 				button.classList.toggle("easy-paper-import-imported", imported);
 				button.title = imported ? "Open the note or retry its PDF download" : "Import this paper";
+				visible = true;
 				button.hidden = false;
 				copy.hidden = false;
 			} catch {
 				// The page may still be loading or the web viewer may have closed.
+				visible = false;
 			}
 		};
-		const refresh = () => { void update(); };
+		const scheduleRetries = () => {
+			if (removed) return;
+			for (const delay of [700, 2000, 5000]) {
+				const timer = setTimeout(() => {
+					timers.delete(timer);
+					if (!removed && !visible) void update();
+				}, delay);
+				timers.add(timer);
+			}
+		};
+		const refresh = () => { clearTimers(); void update(); scheduleRetries(); };
 		const click = () => {
 			if (button.disabled) return;
 			button.disabled = true;
@@ -119,7 +137,7 @@ export class FloatingPaperButton {
 			void copyPaperBibtex(identifier).finally(() => { copy.disabled = false; copyLabel.textContent = "Copy BibTeX"; });
 		};
 		const startEvents = ["did-start-loading", "did-start-navigation"];
-		const endEvents = ["dom-ready", "did-navigate", "did-navigate-in-page", "did-stop-loading"];
+		const endEvents = ["dom-ready", "did-navigate", "did-navigate-in-page", "did-stop-loading", "page-title-updated"];
 		for (const event of startEvents) webview.addEventListener(event, hide);
 		for (const event of endEvents) webview.addEventListener(event, refresh);
 		button.addEventListener("click", click);
@@ -127,6 +145,7 @@ export class FloatingPaperButton {
 		this.controls.set(view, { webview, refresh, remove: () => {
 			removed = true;
 			generation++;
+			clearTimers();
 			for (const event of startEvents) webview.removeEventListener(event, hide);
 			for (const event of endEvents) webview.removeEventListener(event, refresh);
 			button.removeEventListener("click", click);

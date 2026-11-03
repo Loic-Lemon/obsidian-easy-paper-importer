@@ -84,7 +84,7 @@ export function detectPaper(pageUrl: string, html: string): PaperDetection {
 	if (urlDoi) dois.push(urlDoi);
 	if (urlArxiv) arxivIds.push(urlArxiv);
 
-	for (const meta of Array.from(doc.querySelectorAll("head meta"))) {
+	for (const meta of Array.from(doc.querySelectorAll("meta[name], meta[property]"))) {
 		const name = (meta.getAttribute("name") || meta.getAttribute("property") || "").toLowerCase().trim();
 		const value = meta.getAttribute("content")?.trim() || "";
 		if (!value) continue;
@@ -100,7 +100,7 @@ export function detectPaper(pageUrl: string, html: string): PaperDetection {
 		}
 	}
 
-	for (const link of Array.from(doc.querySelectorAll("head link[href]"))) {
+	for (const link of Array.from(doc.querySelectorAll("link[href]"))) {
 		const type = (link.getAttribute("type") || "").split(";")[0]?.trim().toLowerCase();
 		if (type !== "application/pdf") continue;
 		const candidate = httpUrl(link.getAttribute("href") || "", resolvedPageUrl);
