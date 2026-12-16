@@ -1,9 +1,12 @@
-import { setIcon } from "obsidian";
+import { Notice, setIcon } from "obsidian";
 import type { View } from "obsidian";
 import type EasyPaperImporter from "./main";
 import { detectPaper } from "./paper-detection";
 import { copyPaperBibtex } from "./bibtex";
 import type { Webview, WebViewerImporter } from "./web-viewer";
+import { openInDefaultBrowser } from "./web-viewer";
+import { showExternalBrowserButton } from "./browser-domains";
+import { PAPER_METADATA_SCRIPT } from "./page-metadata";
 
 type BrowserView = View & { webview?: Webview };
 
@@ -22,6 +25,10 @@ export class FloatingPaperButton {
 		this.closed = true;
 		for (const control of this.controls.values()) control.remove();
 		this.controls.clear();
+	}
+
+	refresh(): void {
+		this.sync(true);
 	}
 
 	private sync(refreshExisting = false): void {
@@ -49,6 +56,24 @@ export class FloatingPaperButton {
 		const host = view.containerEl;
 		const actions = host.ownerDocument.createElement("div");
 		actions.className = "easy-paper-floating-actions";
+		actions.hidden = true;
+		actions.setAttribute("role", "region");
+		// Easy Paper Importer is the plugin name.
+		// eslint-disable-next-line obsidianmd/ui/sentence-case
+		actions.setAttribute("aria-label", "Easy Paper Importer");
+		const header = host.ownerDocument.createElement("div");
+		header.className = "easy-paper-card-header";
+		header.hidden = true;
+		const emblem = host.ownerDocument.createElement("span");
+		emblem.className = "easy-paper-card-emblem";
+		emblem.setAttribute("aria-hidden", "true");
+		setIcon(emblem, "file-text");
+		const title = host.ownerDocument.createElement("h2");
+		title.className = "easy-paper-card-title";
+		title.textContent = "Paper detected";
+		header.append(emblem, title);
+		const buttons = host.ownerDocument.createElement("div");
+		buttons.className = "easy-paper-card-buttons";
 		const button = host.ownerDocument.createElement("button");
 		button.type = "button";
 		button.className = "easy-paper-floating-button easy-paper-import-button";
@@ -71,28 +96,57 @@ export class FloatingPaperButton {
 		copyLabel.textContent = "Copy BibTeX";
 		copy.append(copyIcon, copyLabel);
 		copy.hidden = true;
+		const external = host.ownerDocument.createElement("button");
+		external.type = "button";
+		external.className = "easy-paper-floating-button easy-paper-external-button";
+		external.title = "Open in default browser";
+		const externalIcon = host.ownerDocument.createElement("span");
+		externalIcon.className = "easy-paper-import-icon";
+		externalIcon.setAttribute("aria-hidden", "true");
+		setIcon(externalIcon, "arrow-up-right");
+		const externalLabel = host.ownerDocument.createElement("span");
+		externalLabel.textContent = "Open in browser";
+		external.append(externalIcon, externalLabel);
+		external.hidden = true;
+		const open = host.ownerDocument.createElement("button");
+		open.type = "button";
+		open.className = "easy-paper-floating-button easy-paper-open-note-button";
+		open.textContent = "Open note";
+		open.hidden = true;
 		host.classList.add("easy-paper-webviewer");
-		actions.append(button, copy);
+		buttons.append(button, copy, open, external);
+		actions.append(header, buttons);
 		host.appendChild(actions);
 		let generation = 0;
 		let removed = false;
 		let visible = false;
 		let paperIdentifier: string | null = null;
 		let detectedUrl = "";
+		let notePath: string | null = null;
 		const timers = new Set<ReturnType<typeof setTimeout>>();
 
 		const clearTimers = () => { for (const timer of timers) clearTimeout(timer); timers.clear(); };
-		const hide = () => { generation++; visible = false; paperIdentifier = null; clearTimers(); button.hidden = true; copy.hidden = true; };
+		const hide = () => { generation++; visible = false; paperIdentifier = null; clearTimers(); button.hidden = true; copy.hidden = true; external.hidden = true; open.hidden = true; actions.hidden = true; notePath = null; };
 		const update = async () => {
 			const current = ++generation;
 			button.hidden = true;
 			copy.hidden = true;
 			paperIdentifier = null;
+			notePath = null;
+			open.hidden = true;
+			header.hidden = true;
+			actions.hidden = true;
+			actions.classList.remove("easy-paper-card-imported");
+			external.hidden = true;
 			try {
 				const url = webview.getURL();
-				const html = await webview.executeJavaScript("document.head ? document.head.outerHTML : ''");
+				external.hidden = !showExternalBrowserButton(url, this.plugin.settings.additionalPaperDomains);
+				actions.hidden = external.hidden;
+				const html = await webview.executeJavaScript(PAPER_METADATA_SCRIPT);
 				if (removed || this.closed || generation !== current || webview.getURL() !== url || typeof html !== "string") return;
 				const paper = detectPaper(url, html);
+				external.hidden = !showExternalBrowserButton(url, this.plugin.settings.additionalPaperDomains, paper.status === "found");
+				actions.hidden = external.hidden;
 				if (paper.status !== "found") {
 					visible = false;
 					return;
@@ -101,8 +155,16 @@ export class FloatingPaperButton {
 				detectedUrl = url;
 				const duplicate = this.plugin.paperIndex.findDuplicate({ doi: paper.identifier, arxivId: paper.identifier });
 				const imported = Boolean(duplicate && (duplicate.type === "doi" || duplicate.type === "arxiv"));
-				label.textContent = imported ? "Already imported" : "Import paper";
+				label.textContent = imported ? "Retry import" : "Import paper";
 				button.classList.toggle("easy-paper-import-imported", imported);
+				actions.classList.toggle("easy-paper-card-imported", imported);
+				title.textContent = imported ? "Paper imported" : "Paper detected";
+				setIcon(emblem, imported ? "check" : "file-text");
+				setIcon(icon, imported ? "rotate-ccw" : "download");
+				notePath = imported && duplicate ? duplicate.path : null;
+				open.hidden = !notePath;
+				header.hidden = false;
+				actions.hidden = false;
 				button.title = imported ? "Open the note or retry its PDF download" : "Import this paper";
 				visible = true;
 				button.hidden = false;
@@ -136,12 +198,28 @@ export class FloatingPaperButton {
 			copyLabel.textContent = "Copying…";
 			void copyPaperBibtex(identifier).finally(() => { copy.disabled = false; copyLabel.textContent = "Copy BibTeX"; });
 		};
+		const openClick = () => {
+			if (!notePath || removed || this.closed || webview.getURL() !== detectedUrl) return;
+			void this.plugin.app.workspace.openLinkText(notePath, "", "split").catch(() => {
+				new Notice("Could not open the note.");
+			});
+		};
+		const externalClick = () => {
+			const url = webview.getURL();
+			if (external.disabled || !showExternalBrowserButton(url, this.plugin.settings.additionalPaperDomains, Boolean(paperIdentifier && url === detectedUrl))) return;
+			external.disabled = true;
+			void openInDefaultBrowser(url).catch(() => {
+				new Notice("Could not open the default browser.");
+			}).finally(() => { external.disabled = false; });
+		};
 		const startEvents = ["did-start-loading", "did-start-navigation"];
 		const endEvents = ["dom-ready", "did-navigate", "did-navigate-in-page", "did-stop-loading", "page-title-updated"];
 		for (const event of startEvents) webview.addEventListener(event, hide);
 		for (const event of endEvents) webview.addEventListener(event, refresh);
 		button.addEventListener("click", click);
 		copy.addEventListener("click", copyClick);
+		external.addEventListener("click", externalClick);
+		open.addEventListener("click", openClick);
 		this.controls.set(view, { webview, refresh, remove: () => {
 			removed = true;
 			generation++;
@@ -150,6 +228,8 @@ export class FloatingPaperButton {
 			for (const event of endEvents) webview.removeEventListener(event, refresh);
 			button.removeEventListener("click", click);
 			copy.removeEventListener("click", copyClick);
+			external.removeEventListener("click", externalClick);
+			open.removeEventListener("click", openClick);
 			actions.remove();
 			host.classList.remove("easy-paper-webviewer");
 		} });

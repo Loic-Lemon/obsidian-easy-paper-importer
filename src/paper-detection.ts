@@ -60,6 +60,11 @@ function arxivFromUrl(value: string): string | null {
 	}
 }
 
+/** Normalize one explicitly supplied paper identifier without inspecting a page. */
+export function normalizePaperIdentifier(value: string): string | null {
+	return arxivFromUrl(value) || arxivId(value) || doi(value);
+}
+
 function unique(values: string[], key: (value: string) => string): string[] {
 	const seen = new Set<string>();
 	return values.filter((value) => {

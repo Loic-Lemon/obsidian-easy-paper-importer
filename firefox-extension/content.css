@@ -1,0 +1,107 @@
+:host {
+  all: initial;
+  --surface: hsl(214 30% 96%);
+  --panel: hsl(214 24% 93%);
+  --button: #fff;
+  --hover: #eeede8;
+  --border: hsl(214 18% 84%);
+  --border-hover: hsl(214 12% 60%);
+  --text: #1b1b1a;
+  --muted: #46443f;
+  --accent: #21658f;
+  --green: #1c6e43;
+  position: fixed;
+  bottom: 16px;
+  right: 16px;
+  z-index: 2147483646;
+  font: 12px/1.4 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--text);
+  color-scheme: light dark;
+}
+.panel {
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 6px 24px rgb(0 0 0 / .16);
+}
+.header { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.emblem {
+  display: grid;
+  place-items: center;
+  flex: 0 0 30px;
+  height: 34px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--accent);
+  background: var(--panel);
+  transform: rotate(-8deg);
+}
+svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.emblem svg { width: 18px; height: 18px; }
+.tick { display: none; font-size: 20px; font-weight: 500; line-height: 1; }
+h2 { margin: 0; color: var(--muted); font: 500 12px/1.4 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.buttons { display: grid; grid-template-columns: repeat(2, minmax(max-content, 1fr)); grid-template-areas: 'import copy' 'settings settings'; gap: 6px; }
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  background: var(--button);
+  font: 400 11.5px/1.4 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color .15s, border-color .15s;
+}
+button svg { width: 14px; height: 14px; flex-shrink: 0; }
+button.primary { grid-area: import; }
+button.copy { grid-area: copy; }
+button.secondary { grid-area: settings; color: var(--muted); }
+button.open-note { grid-area: open; }
+button.upload { grid-area: upload; display: none; }
+.upload-available button.upload { display: inline-flex; }
+button:hover { background: var(--hover); border-color: var(--border-hover); }
+button:disabled { opacity: .6; cursor: wait; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+input { box-sizing: border-box; width: 100%; padding: 8px 10px; font: inherit; border: 1px solid var(--border); border-radius: 6px; margin-bottom: 12px; color: inherit; background: var(--button); }
+input::placeholder { color: var(--muted); }
+.status { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); color: var(--muted); font-size: 11px; overflow-wrap: anywhere; max-width: 260px; }
+.status:empty { display: none; }
+.imported .emblem { color: var(--green); transform: rotate(-5deg); }
+.imported .emblem svg { display: none; }
+.imported .tick { display: block; }
+.imported .buttons { grid-template-areas: 'open copy' 'import import' 'settings settings'; }
+.imported.upload-available .buttons { grid-template-areas: 'open copy' 'import upload' 'settings settings'; }
+.imported .primary { color: var(--muted); }
+.busy .emblem { opacity: .6; }
+[hidden] { display: none !important; }
+@media (prefers-color-scheme: dark) {
+  :host {
+    --surface: hsl(220 22% 18%);
+    --panel: hsl(220 20% 20%);
+    --button: hsl(220 20% 22%);
+    --hover: hsl(220 20% 26%);
+    --border: hsl(220 18% 30%);
+    --border-hover: hsl(220 14% 50%);
+    --text: #e6e4df;
+    --muted: #b9b6af;
+    --accent: #8bd8ff;
+    --green: #55b57f;
+  }
+}
+@media (max-width: 320px) {
+  .buttons { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'import' 'copy' 'settings'; }
+  .imported .buttons { grid-template-areas: 'open' 'copy' 'import' 'settings' 'upload'; }
+  .imported.upload-available .buttons { grid-template-areas: 'open' 'copy' 'import' 'upload' 'settings'; }
+}
+@media (prefers-reduced-motion: reduce) { button { transition: none; } }

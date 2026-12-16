@@ -107,9 +107,9 @@ function buildFrontmatter(paper: PaperMetadata, settings: EasyPaperSettings): st
 		doi: () =>
 			paper.doi ? `doi: ${yamlStr(paper.doi)}` : null,
 		url: () =>
-			paper.doiUrl ? `url: ${yamlStr(paper.doiUrl)}` : null,
+			paper.sourceUrl || paper.doiUrl ? `url: ${yamlStr(paper.sourceUrl || paper.doiUrl)}` : null,
 		pdf: () =>
-			settings.includePdfField && paper.pdfUrl ? `pdf: ${yamlStr(paper.pdfUrl)}` : null,
+			settings.includePdfField && paper.pdfUrl ? `${settings.pdfFieldName || "file"}: ${yamlStr(paper.pdfUrl)}` : null,
 		issn: () =>
 			yamlList("issn", paper.issn) || null,
 		tags: () => {
@@ -128,6 +128,7 @@ function buildFrontmatter(paper: PaperMetadata, settings: EasyPaperSettings): st
 	}
 	// Preserve arXiv identity for duplicate checks when no DOI is available.
 	if (paper.arxivId) lines.push(`arxiv_id: ${yamlStr(paper.arxivId)}`);
+	if (paper.sourceUrl) lines.push(`source_url: ${yamlStr(paper.sourceUrl)}`);
 
 	if (settings.includeImportDate) {
 		lines.push(`date_imported: "${new Date().toISOString().split("T")[0]}"`);
@@ -136,7 +137,7 @@ function buildFrontmatter(paper: PaperMetadata, settings: EasyPaperSettings): st
 	// Append user-defined custom properties as empty fields
 	for (const prop of settings.customProperties ?? []) {
 		const key = prop.trim();
-		if (key && !(key === "arxiv_id" && paper.arxivId)) lines.push(`${key}: `);
+		if (key && !(key === "arxiv_id" && paper.arxivId) && !(key === "source_url" && paper.sourceUrl)) lines.push(`${key}: `);
 	}
 
 	lines.push("---");

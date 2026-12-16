@@ -1,15 +1,28 @@
-import { Plugin, Notice, TFile } from "obsidian";
+import { Plugin, Notice, TFile, normalizePath } from "obsidian";
 import { DEFAULT_SETTINGS, EasyPaperSettings, EasyPaperSettingTab } from "./settings";
 import { DoiInputModal } from "./ui/doi-modal";
+import { FirefoxSetupModal } from "./ui/firefox-setup-modal";
 import { PaperIndex } from "./indexer";
 import { copyPaperBibtex, notePaperIdentifier } from "./bibtex";
 import { openScholar, WebViewerImporter } from "./web-viewer";
 import { FloatingPaperButton } from "./floating-import";
 import { NoteBibtexButtons } from "./note-bibtex-buttons";
+import { CompanionConnection } from "./companion/connection";
+import { parsePaperDomains } from "./browser-domains";
+import { IndexReminderModal } from "./ui/index-reminder-modal";
+import { updatePluginData } from "./data-store";
+import { indexReminderDue } from "./index-reminder";
+import { convertActivePdf, copyConvertedPdfPath } from "./markitdown";
+import { OVERVIEW_VIEW_TYPE, PaperOverviewView } from "./ui/overview-view";
+
+type AppWithSettings = { setting?: { openTabById?(id: string): void } };
 
 export default class EasyPaperImporter extends Plugin {
 	settings: EasyPaperSettings;
 	paperIndex: PaperIndex;
+	companion: CompanionConnection;
+	floatingPaperButton: FloatingPaperButton;
+	private active = true;
 
 	async onload() {
 		await this.loadSettings();
@@ -17,6 +30,10 @@ export default class EasyPaperImporter extends Plugin {
 		// Initialize paper index
 		this.paperIndex = new PaperIndex(this);
 		await this.paperIndex.load();
+		this.companion = new CompanionConnection(this);
+		await this.companion.initialize();
+		this.registerView(OVERVIEW_VIEW_TYPE, (leaf) => new PaperOverviewView(leaf, this));
+		this.app.workspace.onLayoutReady(() => { if (this.active) void this.maybeShowIndexReminder().catch(() => new Notice("Could not check the index reminder.")); });
 
 		// Keep index in sync with vault changes
 		this.registerEvent(this.app.vault.on("create", (f) => {
@@ -40,10 +57,20 @@ export default class EasyPaperImporter extends Plugin {
 			name: "Import paper from DOI",
 			callback: () => this.openDoiModal(),
 		});
+		this.addCommand({
+			id: "convert-active-pdf-to-markdown",
+			name: "Convert active PDF to Markdown",
+			callback: () => { void convertActivePdf(this.app); },
+		});
+		this.addCommand({
+			id: "copy-converted-pdf-path",
+			name: "Copy converted PDF path",
+			callback: () => { void copyConvertedPdfPath(this.app); },
+		});
 
 		const webViewerImporter = new WebViewerImporter(this);
 		this.register(() => webViewerImporter.dispose());
-		new FloatingPaperButton(this, webViewerImporter);
+		this.floatingPaperButton = new FloatingPaperButton(this, webViewerImporter);
 		new NoteBibtexButtons(this);
 		this.addRibbonIcon("download", "Import current paper", () => {
 			void webViewerImporter.importCurrent();
@@ -70,9 +97,21 @@ export default class EasyPaperImporter extends Plugin {
 			id: "rebuild-paper-index",
 			name: "Rebuild paper index",
 			callback: async () => {
-				await this.paperIndex.rebuild();
-				new Notice("Paper index rebuilt.");
+				try { await this.paperIndex.rebuild(true); new Notice("Paper index rebuilt."); }
+				catch { new Notice("Could not rebuild the paper index. Try again."); }
 			},
+		});
+
+		this.addCommand({
+			id: "open-overview",
+			name: "Overview",
+			callback: () => void this.openOverview(),
+		});
+
+		this.addCommand({
+			id: "open-literature-base",
+			name: "Open literature base",
+			callback: () => void this.openLiteratureBase(),
 		});
 
 		// Copy BibTeX from DOI command
@@ -91,11 +130,72 @@ export default class EasyPaperImporter extends Plugin {
 			},
 		});
 
+		this.addCommand({
+			id: "show-firefox-pairing-setup",
+			name: "Show Firefox pairing setup",
+			callback: () => new FirefoxSetupModal(this.app, this.companion).open(),
+		});
+
 		// Settings tab
 		this.addSettingTab(new EasyPaperSettingTab(this.app, this));
 	}
 
-	onunload() {}
+	private async maybeShowIndexReminder() {
+		const data = (await this.loadData()) as Record<string, unknown> | null ?? {};
+		const saved = data.indexReminderAt;
+		if (typeof saved !== "string") {
+			await updatePluginData(this, current => ({ ...current, indexReminderAt: current.indexReminderAt ?? new Date().toISOString() }));
+			return;
+		}
+		if (!this.active || !indexReminderDue(saved)) return;
+		new IndexReminderModal(this.app, async () => {
+			await this.paperIndex.rebuild(true);
+			new Notice("Paper index rebuilt.");
+		}, async () => {
+			await updatePluginData(this, current => ({ ...current, indexReminderAt: new Date().toISOString() }));
+		}).open();
+	}
+
+	onunload() {
+		this.active = false;
+	}
+
+	/** Open the Base file linked in settings. */
+	private async openLiteratureBase(): Promise<void> {
+		const configured = (this.settings.literatureBasePath || "").trim();
+		if (!configured) {
+			new Notice("Choose a base file in settings first.");
+			this.openPluginSettings();
+			return;
+		}
+		const path = normalizePath(configured);
+		const file = this.app.vault.getAbstractFileByPath(path);
+		if (!(file instanceof TFile)) {
+			new Notice(`Could not find "${path}". Choose the base file again in settings.`);
+			return;
+		}
+		try {
+			await this.app.workspace.getLeaf(true).openFile(file);
+		} catch (error) {
+			new Notice("Could not open the base file. Enable its core plugin first.");
+			console.error("Easy Paper Importer: could not open literature base", error);
+		}
+	}
+
+	private openPluginSettings(): void {
+		const setting = (this.app as AppWithSettings).setting;
+		setting?.openTabById?.(this.manifest.id);
+	}
+
+	/** Reveal the overview pane, or open a new one when none is open. */
+	private async openOverview(): Promise<void> {
+		const [existing] = this.app.workspace.getLeavesOfType(OVERVIEW_VIEW_TYPE);
+		if (existing) {
+			await this.app.workspace.revealLeaf(existing);
+			return;
+		}
+		await this.app.workspace.getLeaf(true).setViewState({ type: OVERVIEW_VIEW_TYPE, active: true });
+	}
 
 	/**
 	 * Open the DOI input modal and handle the result.
@@ -115,12 +215,17 @@ export default class EasyPaperImporter extends Plugin {
 		// Strip internal keys so they don't leak into settings
 		const rest = { ...data };
 		delete rest.index;
+		delete rest.indexReminderAt;
 		this.settings = Object.assign({}, DEFAULT_SETTINGS, rest as Partial<EasyPaperSettings>);
+		this.settings.additionalPaperDomains = Array.isArray(this.settings.additionalPaperDomains)
+			? parsePaperDomains(this.settings.additionalPaperDomains.filter(domain => typeof domain === "string").join("\n")) ?? [] : [];
 	}
 
 	async saveSettings() {
 		// Preserve other keys (e.g. index) already in data.json
-		const existing = (await this.loadData()) as Record<string, unknown> | null ?? {};
-		await this.saveData({ ...existing, ...this.settings });
+		await updatePluginData(this, existing => ({ ...existing, ...this.settings }));
+		for (const leaf of this.app.workspace.getLeavesOfType(OVERVIEW_VIEW_TYPE)) {
+			if (leaf.view instanceof PaperOverviewView) leaf.view.refresh();
+		}
 	}
 }

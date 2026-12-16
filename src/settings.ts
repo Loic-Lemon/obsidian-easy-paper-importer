@@ -1,5 +1,7 @@
-import { App, FuzzySuggestModal, Notice, PluginSettingTab, Setting, TFile, TFolder, TextComponent } from "obsidian";
+import { App, FuzzySuggestModal, Notice, PluginSettingTab, Setting, TFile, TFolder, TextComponent, TextAreaComponent } from "obsidian";
 import EasyPaperImporter from "./main";
+import { renderCompanionSettings } from "./companion/settings";
+import { parsePaperDomains } from "./browser-domains";
 
 export interface EasyPaperSettings {
 	/** Folder in the vault where paper notes are saved. */
@@ -8,6 +10,8 @@ export interface EasyPaperSettings {
 	metadataFields: string[];
 	includeImportDate: boolean;
 	includePdfField: boolean;
+	/** Frontmatter property name used for the downloaded PDF link. */
+	pdfFieldName: string;
 	templateFilePath?: string;
 	confirmDuplicateImports: boolean;
 	customProperties: string[];
@@ -15,6 +19,9 @@ export interface EasyPaperSettings {
 	downloadPdfs: boolean;
 	pdfFolder: string;
 	embedPdf: boolean;
+	additionalPaperDomains: string[];
+	/** Vault path of the Bases file opened by the Open literature base command. */
+	literatureBasePath: string;
 }
 
 export const DEFAULT_SETTINGS: EasyPaperSettings = {
@@ -23,6 +30,7 @@ export const DEFAULT_SETTINGS: EasyPaperSettings = {
 	metadataFields: ['title', 'authors', 'year', 'doi'],
 	includeImportDate: true,
 	includePdfField: true,
+	pdfFieldName: "file",
 	templateFilePath: "",
 	confirmDuplicateImports: true,
 	customProperties: [],
@@ -30,6 +38,8 @@ export const DEFAULT_SETTINGS: EasyPaperSettings = {
 	downloadPdfs: true,
 	pdfFolder: "",
 	embedPdf: false,
+	additionalPaperDomains: [],
+	literatureBasePath: "",
 };
 
 class FolderSuggestModal extends FuzzySuggestModal<TFolder> {
@@ -64,14 +74,16 @@ class FolderSuggestModal extends FuzzySuggestModal<TFolder> {
 
 class FileSuggestModal extends FuzzySuggestModal<TFile> {
 	private onChoose: (file: TFile) => void;
+	private extensions: string[];
 
-	constructor(app: App, onChoose: (file: TFile) => void) {
+	constructor(app: App, onChoose: (file: TFile) => void, extensions: string[] = ["md"]) {
 		super(app);
 		this.onChoose = onChoose;
+		this.extensions = extensions;
 	}
 
 	getItems(): TFile[] {
-		return this.app.vault.getFiles().filter(f => f.extension === 'md');
+		return this.app.vault.getFiles().filter(f => this.extensions.includes(f.extension));
 	}
 
 	getItemText(item: TFile): string {
@@ -94,6 +106,7 @@ export class EasyPaperSettingTab extends PluginSettingTab {
 	display(): void {
 		const { containerEl } = this;
 		containerEl.empty();
+		renderCompanionSettings(containerEl, this.plugin.companion, () => this.display());
 
 		new Setting(containerEl).setName("Setup basics").setHeading();
 		containerEl.createEl("p", {
@@ -140,6 +153,30 @@ export class EasyPaperSettingTab extends PluginSettingTab {
 						await this.plugin.saveSettings();
 					}));
 
+		let domainInput: TextAreaComponent;
+		new Setting(containerEl)
+			.setName("Additional paper domains")
+			.setDesc("Show the browser button on these extra domains and their subdomains. Enter one domain per line.")
+			.addTextArea(input => {
+				domainInput = input;
+				input.setPlaceholder("Library domain").setValue(this.plugin.settings.additionalPaperDomains.join("\n"));
+				input.inputEl.rows = 3;
+			})
+			.addButton(button => button.setButtonText("Save domains").onClick(async () => {
+				const domains = parsePaperDomains(domainInput.getValue());
+				if (!domains) { new Notice("Enter domain names only, such as library.example.edu."); return; }
+				const previous = this.plugin.settings.additionalPaperDomains;
+				this.plugin.settings.additionalPaperDomains = domains;
+				try { await this.plugin.saveSettings(); }
+				catch {
+					this.plugin.settings.additionalPaperDomains = previous;
+					new Notice("Could not save domains. Try again.");
+					return;
+				}
+				domainInput.setValue(domains.join("\n"));
+				this.plugin.floatingPaperButton.refresh();
+			}));
+
 		new Setting(containerEl).setName("Metadata").setHeading();
 		containerEl.createEl("p", {
 			text: "It is important to decide on which metadata you want early to avoid any unnecessary hassle later."
@@ -168,7 +205,7 @@ export class EasyPaperSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName('Include PDF field')
-			.setDesc('Add a PDF property linking to the downloaded PDF.')
+			.setDesc('Add a property linking to the downloaded PDF.')
 			.addToggle(t => t
 				.setValue(this.plugin.settings.includePdfField)
 				.onChange(async v => {
@@ -177,8 +214,21 @@ export class EasyPaperSettingTab extends PluginSettingTab {
 			}));
 
 		new Setting(containerEl)
-			.setName("Download PDFs from the web viewer")
-			.setDesc("Save an available PDF when importing the current paper.")
+			.setName('PDF property name')
+			.setDesc('Frontmatter property used for the downloaded PDF link.')
+			.addText(t => t
+				// "file" is a literal frontmatter property name.
+				// eslint-disable-next-line obsidianmd/ui/sentence-case
+				.setPlaceholder('file')
+				.setValue(this.plugin.settings.pdfFieldName)
+				.onChange(async v => {
+					this.plugin.settings.pdfFieldName = v.trim() || 'file';
+					await this.plugin.saveSettings();
+			}));
+
+		new Setting(containerEl)
+			.setName("Download PDFs")
+			.setDesc("Save an available PDF when importing a paper from the browser.")
 			.addToggle(t => t.setValue(this.plugin.settings.downloadPdfs).onChange(async value => {
 				this.plugin.settings.downloadPdfs = value;
 				await this.plugin.saveSettings();
@@ -199,7 +249,7 @@ export class EasyPaperSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName("Embed downloaded PDFs")
-			.setDesc("Show the PDF in the note instead of adding a link.")
+			.setDesc("Show the PDF in the note body as well as its property.")
 			.addToggle(t => t.setValue(this.plugin.settings.embedPdf).onChange(async value => {
 				this.plugin.settings.embedPdf = value;
 				await this.plugin.saveSettings();
@@ -249,6 +299,40 @@ export class EasyPaperSettingTab extends PluginSettingTab {
 					this.plugin.settings.customProperties = v.split(',').map(s => s.trim()).filter(Boolean);
 					await this.plugin.saveSettings();
 				}));
+
+		new Setting(containerEl).setName("Literature base").setHeading();
+		containerEl.createEl("p", {
+			text: "Link a base file so it can be opened from the command palette."
+		});
+
+		let baseInput: TextComponent;
+		new Setting(containerEl)
+			.setName("Literature file")
+			.setDesc("File opened by the literature base command.")
+			.addText(t => {
+				baseInput = t;
+				t.setPlaceholder("No base file selected")
+					.setValue(this.plugin.settings.literatureBasePath || '')
+					.setDisabled(true);
+			})
+			.addButton(b => b
+				.setButtonText('Browse')
+				.onClick(() => {
+					new FileSuggestModal(this.app, (file) => {
+						this.plugin.settings.literatureBasePath = file.path;
+						void this.plugin.saveSettings();
+						baseInput.setValue(file.path);
+					}, ["base"]).open();
+				})
+			)
+			.addButton(b => b
+				.setButtonText('Clear')
+				.onClick(() => {
+					this.plugin.settings.literatureBasePath = '';
+					void this.plugin.saveSettings();
+					baseInput.setValue('');
+				})
+			);
 
 		new Setting(containerEl).setName("Extras").setHeading();
 		containerEl.createEl("p", {

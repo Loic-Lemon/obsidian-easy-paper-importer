@@ -9,7 +9,7 @@ const CROSSREF_API = "https://api.crossref.org/works/";
  * Returns just the DOI identifier (e.g. "10.1234/example").
  */
 export function parseDoi(input: string): string {
-	const trimmed = input.trim();
+	const trimmed = input.trim().replace(/^doi:\s*/i, "");
 	// Handle full URLs like https://doi.org/10.1234/example
 	const urlMatch = trimmed.match(/(?:https?:\/\/)?(?:dx\.)?doi\.org\/(.+)/i);
 	if (urlMatch?.[1]) return urlMatch[1];

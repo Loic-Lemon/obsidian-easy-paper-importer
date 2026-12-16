@@ -1,0 +1,101 @@
+{
+  "manifest_version": 3,
+  "name": "Easy Paper Importer for Firefox",
+  "version": "0.1.0",
+  "description": "Import academic paper notes and PDFs into your paired Obsidian vault.",
+  "homepage_url": "https://github.com/Loic-Lemon/obsidian-easy-paper-importer",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "easy-paper-importer@lorentel.com",
+      "strict_min_version": "142.0",
+      "data_collection_permissions": {
+        "required": [
+          "websiteContent"
+        ]
+      }
+    }
+  },
+  "permissions": [
+    "storage",
+    "clipboardWrite",
+    "activeTab",
+    "scripting"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "https://link.springer.com/*",
+    "https://link.springernature.com/*",
+    "https://media.springernature.com/*",
+    "https://static-content.springer-cdn.com/*",
+    "https://www.sciencedirect.com/*",
+    "https://sciencedirect.com/*",
+    "https://pdf.sciencedirectassets.com/*",
+    "https://ieeexplore.ieee.org/*",
+    "https://dl.acm.org/*",
+    "https://arxiv.org/*",
+    "https://www.arxiv.org/*",
+    "https://www.mdpi.com/*",
+    "https://mdpi.com/*",
+    "https://mdpi-res.com/*",
+    "https://www.nature.com/*",
+    "https://nature.com/*",
+    "https://media.nature.com/*",
+    "https://pmc.ncbi.nlm.nih.gov/*"
+    ,"https://proceedings.iclr.cc/*"
+    ,"https://openaccess.thecvf.com/*"
+    ,"https://aclanthology.org/*"
+    ,"https://proceedings.mlr.press/*"
+  ],
+  "background": {
+    "scripts": [
+      "background.js"
+    ]
+  },
+  "action": {
+    "default_title": "Easy Paper Importer settings",
+    "default_icon": "icon.svg",
+    "default_popup": "popup.html"
+  },
+  "icons": {
+    "48": "icon.svg",
+    "96": "icon.svg"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://link.springer.com/*",
+        "https://link.springernature.com/*",
+        "https://www.sciencedirect.com/*",
+        "https://sciencedirect.com/*",
+        "https://ieeexplore.ieee.org/*",
+        "https://dl.acm.org/*",
+        "https://arxiv.org/*",
+        "https://www.arxiv.org/*",
+        "https://www.mdpi.com/*",
+        "https://mdpi.com/*",
+        "https://www.nature.com/*",
+        "https://nature.com/*",
+        "https://pmc.ncbi.nlm.nih.gov/*"
+        ,"https://proceedings.iclr.cc/*"
+        ,"https://openaccess.thecvf.com/*"
+        ,"https://aclanthology.org/*"
+        ,"https://proceedings.mlr.press/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'"
+  },
+  "optional_host_permissions": [
+    "https://*/*"
+  ]
+}

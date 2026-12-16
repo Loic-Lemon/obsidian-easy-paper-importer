@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Easy Paper Importer</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main>
+    <header>
+      <img src="icon.svg" alt="" width="40" height="40">
+      <div><h1>Easy Paper Importer</h1><p>Save papers to Obsidian</p></div>
+    </header>
+    <div class="site"><span>Current site</span><strong id="site">Checking…</strong></div>
+    <p id="site-status" role="status" aria-live="polite"></p>
+    <div class="actions">
+      <button id="enable-site" type="button" disabled><span aria-hidden="true">+</span> Add publisher</button>
+      <button id="settings" type="button" class="secondary">Settings <span aria-hidden="true">→</span></button>
+    </div>
+  </main>
+  <script src="popup.js"></script>
+</body>
+</html>

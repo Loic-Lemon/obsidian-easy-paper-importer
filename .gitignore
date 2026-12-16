@@ -22,3 +22,8 @@ data.json
 .DS_Store
 
 changes
+
+# Generated Firefox companion builds and packages.
+dist/
+firefox-extension/*.xpi
+__pycache__/

@@ -69,7 +69,7 @@ async function testNoteCreation() {
     console.log("Frontmatter excerpt (URL/PDF enabled):\n", content2.split('---')[1]);
     
     const hasUrl = content2.includes('url: "https://doi.org/10.48550/arXiv.1706.03762"');
-    const hasPdf = content2.includes('pdf: "https://arxiv.org/pdf/1706.03762.pdf"');
+    const hasPdf = content2.includes(`${settings.pdfFieldName}: "https://arxiv.org/pdf/1706.03762.pdf"`);
     
     if (hasUrl && hasPdf) {
         console.log("PASS: Link and PDF properties");

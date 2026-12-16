@@ -1,5 +1,5 @@
 /**
- * Represents metadata for an academic paper fetched from a DOI.
+ * Represents metadata for an academic paper.
  */
 export interface PaperMetadata {
 	title: string;
@@ -14,6 +14,7 @@ export interface PaperMetadata {
 	doi: string;
 	arxivId?: string;
 	doiUrl: string;
+	sourceUrl?: string;
 	pdfUrl: string;
 	publisher: string;
 	issn: string[];
@@ -39,6 +40,7 @@ export function normalizePaper(raw: Partial<PaperMetadata>): PaperMetadata {
 		doi: String(raw.doi ?? ""),
 		arxivId: String(raw.arxivId ?? ""),
 		doiUrl: String(raw.doiUrl ?? ""),
+		...(raw.sourceUrl && { sourceUrl: raw.sourceUrl }),
 		pdfUrl: String(raw.pdfUrl ?? ""),
 		publisher: String(raw.publisher ?? ""),
 		issn: (raw.issn ?? []).map((i) => String(i)),

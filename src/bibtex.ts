@@ -36,26 +36,30 @@ export function notePaperIdentifier(plugin: EasyPaperImporter, file: TFile | nul
     return null;
 }
 
+export async function fetchPaperBibtex(identifier: string): Promise<string> {
+    const arxivId = parseArxivId(identifier);
+    let bibtex: string;
+    if (arxivId) {
+        const paper = await fetchArxivMetadata(arxivId);
+        const escape = (value: string) => value.replace(/[\\{}%#$&_]/g, (character) => character === "\\" ? "\\textbackslash{}" : `\\${character}`).replace(/\s+/g, " ").trim();
+        const fields = [
+            `  title = {${escape(paper.title)}}`,
+            `  author = {${paper.authors.map(escape).join(" and ")}}`,
+            ...(paper.year ? [`  year = {${paper.year}}`] : []),
+            `  eprint = {${escape(arxivId)}}`,
+            "  archivePrefix = {arXiv}",
+            `  url = {https://arxiv.org/abs/${escape(arxivId)}}`,
+        ];
+        bibtex = `@misc{arxiv${arxivId.replace(/[^a-z0-9]/gi, "")},\n${fields.join(",\n")}\n}`;
+    } else {
+        bibtex = await doiToBibtex(identifier);
+    }
+    return bibtex;
+}
+
 export async function copyPaperBibtex(identifier: string): Promise<void> {
     try {
-        const arxivId = parseArxivId(identifier);
-        let bibtex: string;
-        if (arxivId) {
-            const paper = await fetchArxivMetadata(arxivId);
-            const escape = (value: string) => value.replace(/[\\{}%#$&_]/g, (character) => character === "\\" ? "\\textbackslash{}" : `\\${character}`).replace(/\s+/g, " ").trim();
-            const fields = [
-                `  title = {${escape(paper.title)}}`,
-                `  author = {${paper.authors.map(escape).join(" and ")}}`,
-                ...(paper.year ? [`  year = {${paper.year}}`] : []),
-                `  eprint = {${escape(arxivId)}}`,
-                "  archivePrefix = {arXiv}",
-                `  url = {https://arxiv.org/abs/${escape(arxivId)}}`,
-            ];
-            bibtex = `@misc{arxiv${arxivId.replace(/[^a-z0-9]/gi, "")},\n${fields.join(",\n")}\n}`;
-        } else {
-            bibtex = await doiToBibtex(identifier);
-        }
-        await navigator.clipboard.writeText(bibtex);
+        await navigator.clipboard.writeText(await fetchPaperBibtex(identifier));
         new Notice("BibTeX copied.");
     } catch (error) {
         new Notice(`Could not copy BibTeX: ${error instanceof Error ? error.message : String(error)}`);
